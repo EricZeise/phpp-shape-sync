@@ -10,6 +10,8 @@
       "options": {"1": "one", "2": null}
     },
     "config_x": 5,
+    "footprint_unit": "M2",
+    "SEER_unit": "W/W",
     "section_c": {
       "locator_col_header": "H",
       "locator_string_header": "Header C",

@@ -173,14 +173,22 @@ rather than raising an error.
 `generate` + `normalize` is not guaranteed to produce a file structurally
 identical to a hand-edited field map from the same source. Verified by
 parsing both through the real `map_parser.py` and diffing the *parsed
-dicts* (not text): 888 of ~931 leaf values came out identical for
-`EN_10_6IP`; the rest are either genuinely cosmetic (a `row`/`row_offset`
-key-naming choice `reader.py` treats identically, stylistic table-vs-bullets
-choices), real upstream drift the hand file hasn't absorbed yet (stale SI
-units surviving in the `_IP` file, `IP_`-prefixed named ranges), or one
-known locator limitation: **`ADDNL_VENT.ducts`'s entry marker only resolves
-against a filled workbook, not a blank template** — always prefer a filled,
-representative `.xlsx` over a blank one when running `normalize`.
+dicts* (not text) for both localizations in active use: 890 of ~931 leaf
+values identical for `EN_10_6IP` (IP), 1010 of ~1054 (95.8%) for `EN_10_6`
+(SI) — the SI audit found no new bug patterns, just the same categories
+below plus one already-known, harmless case-only sheet rename
+(`U-Values`→`U-values`). The rest are either genuinely cosmetic (a
+`row`/`row_offset` key-naming choice `reader.py` treats identically,
+stylistic table-vs-bullets choices), real upstream drift the hand file
+hasn't absorbed yet (stale SI units surviving in the `_IP` file,
+`IP_`-prefixed named ranges), or one known locator limitation:
+**`ADDNL_VENT.ducts`'s entry marker only resolves against a filled
+workbook, not a blank template** — always prefer a filled, representative
+`.xlsx` over a blank one when running `normalize`. (A `footprint_unit: "M2"`
+value structurally resembling a cell address used to get mistagged
+`(address)` instead of `(literal)` here too — fixed by checking the field
+name, not the value's shape; see `docs/phpp-shape-sync-strategy-and-routines.md`'s
+"Shape-driven rendering" section.)
 
 The table-vs-bullets classification for a nested flat scalar dict is a
 **majority vote** (table when column-shaped values outnumber non-column

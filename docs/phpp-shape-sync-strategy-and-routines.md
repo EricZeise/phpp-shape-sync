@@ -47,6 +47,10 @@ Two deliberate simplifications versus the hand-written files:
 - No `(input)`/`(output)` tag is emitted — upstream JSON carries no such marker; it was added by hand locally.
 - A few depth-0 flat scalar dicts (e.g. `summary_rows`, `PV.columns`) always render as bullets here, even in the handful of spots where the hand-written file inconsistently used a table for the identical shape. Both forms parse to equivalent data.
 
+### `*_unit`/`unit` fields are always tagged `(literal)`, by field name, not value shape
+
+`_render_scalar_bullet`'s `(literal)`/`(address)`/`(named_range)` classification checks the value's text shape (does it look like a cell reference? a named range?) — but a short unit string like `"M2"` or `"W/W"` structurally matches the cell-reference shape (1-3 letters + digits) by coincidence, which would otherwise tag `footprint_unit`/`SEER_unit`/etc. `(address)` where the hand file has `(literal)`. Confirmed via the real shape data that every `*_unit`/`unit`-named field across both `EN_10_6IP` and `EN_10_6` is *always* a descriptive unit label, never a real cell reference or named range, so the field's **name** is checked first and settles it precisely (`key == "unit" or key.endswith("_unit")` → `(literal)`, no shape-guessing needed) — more robust than pattern-matching the value, which is inherently ambiguous for short unit codes. Reproduced identically in both audits before the fix (`footprint_unit: "M2"`/`"FT2"` tagged `(address)`), gone in both after it.
+
 ### Provenance metadata: knowing which upstream commit a file came from
 
 PH-Tools/PHX can edit a shape file's *content* to fix bugs without changing its version stem — confirmed directly (`gh api "repos/PH-Tools/PHX/commits?path=PHX/PHPP/phpp_localization/EN_10_6IP.json&per_page=1"`): `EN_10_6IP.json` was last touched 2025-09-30, while its six siblings were all last touched 2025-03-08. Without a record of *which* upstream state a given `output/*.md` came from, two files sharing the same `<version>_new.md` name from different days are indistinguishable.
@@ -151,7 +155,7 @@ pip install -e ".[dev]"
 ### Running the test suite
 
 ```bash
-pytest tests/ -v          # 48 tests, no network needed
+pytest tests/ -v          # 49 tests, no network needed
 ```
 
 ### `phpp-shape-sync list-versions` — list upstream PHPP shape-file versions
@@ -247,7 +251,12 @@ phpp-shape-sync timestamps output/EN_10_6IP_new.md output/EN_10_6IP_normalized.m
 
 ## Known Limitations
 
-`generate` + `normalize` (optionally `--suggest-fixes`) is not guaranteed to produce a file that's structurally identical to a hand-edited field map from the same source, even after every known renderer bug is fixed. Verified by parsing both `EN_10_6IP.json`'s pipeline output and the real `PHX_pyxl/phpp-field-mapping/EN_10_6_IP.md` through the actual `map_parser.py` and diffing the *parsed dicts* (not text) — 888 of ~931 leaf values came out identical; the rest fall into four categories:
+`generate` + `normalize` (optionally `--suggest-fixes`) is not guaranteed to produce a file that's structurally identical to a hand-edited field map from the same source, even after every known renderer bug is fixed. Verified by parsing both a pipeline output and its real `PHX_pyxl/phpp-field-mapping/*.md` counterpart through the actual `map_parser.py` and diffing the *parsed dicts* (not text) — for both localizations in active use:
+
+- **`EN_10_6IP`** (IP/imperial) vs. `EN_10_6_IP.md`: 890 of ~931 leaf values identical.
+- **`EN_10_6`** (SI) vs. `EN_10_6_SI.md`: 1010 of ~1054 leaf values identical (95.8%) — audited the same way after the `EN_10_6IP` fixes below already existed, and found **no new bug patterns**: the exact same categories recur (the `row`/`row_offset` alias, the `UVALUES` `variants_*` placement style, new upstream fields the hand file hasn't absorbed), and none of `EN_10_6IP`'s unit-drift problem, since the SI hand file already uses SI units correctly. One SI-specific, already-understood finding: `normalize` renamed `## U-Values` → `## U-values` (case only) — matches known issue #18 in the top-level `HANDOFF.md` ("purely a casing mismatch"), harmless because `resolve_sheet_name()` already matches case-insensitively.
+
+The residual differences in both cases fall into the same categories:
 
 ### 1. Cosmetic-only — zero functional impact
 

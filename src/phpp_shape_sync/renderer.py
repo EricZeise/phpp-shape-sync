@@ -488,6 +488,21 @@ def _render_appliance_table(entries: dict[str, Any]) -> list[str]:
 
 
 def _render_scalar_bullet(key: str, value: Any, hint: str) -> str:
+    # A unit string like "M2" or "FT2" structurally matches the cell-ref
+    # shape (1-3 letters + digits) -- e.g. `footprint_unit: "M2"` would
+    # otherwise get tagged (address) where the real hand file has
+    # (literal), reproduced identically across both EN_10_6IP and EN_10_6
+    # (SI). Checking the *field name* first resolves this precisely (every
+    # `*_unit`/`unit` field across the real shape files -- SEER_unit,
+    # result_val_unit, footprint_unit, energy_unit, the bare top-level
+    # `unit` on HEATING_DEMAND/COOLING_DEMAND/etc. -- is always a
+    # descriptive unit label, never a real cell reference or named range),
+    # rather than pattern-matching the value's shape, which is inherently
+    # ambiguous for short unit codes.
+    if key == "unit" or key.endswith("_unit"):
+        text = "" if value is None else str(value)
+        return f"- `{key}` (literal): `{text}`"
+
     text = "" if value is None else str(value)
     if _looks_like_cell_ref(text):
         kind = "address"

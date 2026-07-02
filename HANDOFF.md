@@ -4,23 +4,25 @@
 
 ---
 
-## ⚠️ Uncommitted work — read before doing anything else
+## Repo state: uncommitted changes again
 
-GitHub (`https://github.com/EricZeise/phpp-shape-sync`, public) only has **one commit** — the initial scaffold. Everything built since then (the entire `normalize` command, `--suggest-fixes`, three real renderer bug fixes, all doc updates, and the provenance-metadata feature) is sitting **uncommitted** in the working tree:
+`https://github.com/EricZeise/phpp-shape-sync` (public) is at commit `70c203b`. Since then, the SI-version diff audit and the `*_unit` field-name classification fix (below) updated `renderer.py`, `README.md`, `docs/...`, tests/fixtures, and this file — all currently **uncommitted**:
 
 ```
+ M HANDOFF.md
  M README.md
  M docs/phpp-shape-sync-strategy-and-routines.md
- M src/phpp_shape_sync/cli.py
- M src/phpp_shape_sync/github_source.py
  M src/phpp_shape_sync/renderer.py
  M tests/fixtures/mini_shape.json
  M tests/test_renderer.py
-?? src/phpp_shape_sync/metadata.py
-?? tests/test_metadata.py
 ```
 
-This was deliberate — commits were never requested, and per this project's own working norms, commits only happen when explicitly asked. But it means **a `git reset --hard` or similar right now would destroy most of this session's work**. First thing to do in a new session: either commit this (ask the user first) or at minimum confirm it's still there before touching git.
+```
+70c203b Fix renderer table-vs-bullets bugs, add provenance metadata, docs pass
+3c0ff08 Initial commit: phpp-shape-sync
+```
+
+`.venv/`, `cache/*.json`, and `output/*.md` stay gitignored (never committed) — only source, tests, fixtures, docs, and `.gitkeep` placeholders are tracked. Commits only happen on explicit request (this project's established norm) — check `git status` and ask before assuming it's safe to reset/discard.
 
 ---
 
@@ -30,7 +32,7 @@ A standalone Python CLI that checks [PH-Tools/PHX](https://github.com/PH-Tools/P
 
 ## Current state
 
-- **48 tests pass**, `pytest tests/ -v`, no network needed (a handful skip if the `PHX_pyxl` sibling repo isn't present).
+- **49 tests pass**, `pytest tests/ -v`, no network needed (a handful skip if the `PHX_pyxl` sibling repo isn't present).
 - **Five CLI commands**, all implemented and verified against the real PH-Tools/PHX repo and real PHPP workbooks:
   | Command | Does |
   |---|---|
@@ -39,7 +41,7 @@ A standalone Python CLI that checks [PH-Tools/PHX](https://github.com/PH-Tools/P
   | `generate VERSION [--validate]` | Renders a candidate `.md` from upstream JSON, embeds provenance metadata |
   | `normalize MAP_FILE PHPP_XLSX [--validate] [--suggest-fixes]` | Cross-checks a candidate against a real workbook, adds `(input)`/`(output)` tags, corrects sheet names, optionally fuzzy-fixes unresolved locators |
   | `timestamps MAP_FILE [MAP_FILE2]` | Shows/compares the embedded provenance metadata |
-- **GitHub:** public, one commit, work not yet pushed past that (see warning above).
+- **GitHub:** public, 2 commits, working tree clean (see above).
 
 ## Architecture (one-liner per module)
 
@@ -63,7 +65,8 @@ Read `docs/phpp-shape-sync-strategy-and-routines.md`'s "Provenance metadata", "D
 2. **Table-vs-bullets classification for a nested flat scalar dict is a majority vote** (`column_like * 2 > len(non_none)` in `_render_dict_field`), not `any()` or `all()` — tuned against three real bugs found by diffing generated output against the real hand file structurally (not just as text): `ELEC_NON_RES.lighting_rows`/`UVALUES.constructor` wrongly falling to bullets because a sibling `InputItem` field was present, and `UVALUES.constructor.rsi_row_offset` almost getting mislabeled as a column letter. **This heuristic is not proven correct for every shape upstream could ever introduce** — spot-check new PHPP versions against their hand file before trusting it blindly.
 3. **`normalize` only validates a locator when the real reader would actually use it** (`_section_locator_requirements()` mirrors `reader.py`'s dispatch chain) — fixes a false positive where `CLIMATE.ud_block`'s header locator was flagged broken even though `reader.py` never searches for it.
 4. **`--suggest-fixes` auto-applies a fix only when high-confidence (≥0.90 `difflib` ratio) AND unambiguous** (beats runner-up by ≥0.08) — guards against cases like `"Storage type 1"` vs `"Storage type 2"` scoring deceptively high on similarity alone.
-5. **A deep structural diff** (parsing both real and generated files through `map_parser.py` and comparing the parsed dicts, not text) found `generate`+`normalize --suggest-fixes` output for `EN_10_6IP` currently comes out **888 of ~931 leaf values identical** to the real hand file; the remainder is almost entirely genuine SI-vs-IP unit drift the hand file hasn't absorbed yet (a real, useful finding, not a rendering defect) plus one known locator limitation (`ADDNL_VENT.ducts`'s entry marker only resolves against a filled workbook, not a blank template).
+5. **A deep structural diff** (parsing both real and generated files through `map_parser.py` and comparing the parsed dicts, not text) has now been run for **both** localizations in active use: `generate`+`normalize --suggest-fixes` output for `EN_10_6IP` comes out **890 of ~931 leaf values identical** to `EN_10_6_IP.md`; `EN_10_6` (SI) comes out **1010 of ~1054 identical (95.8%)** against `EN_10_6_SI.md`, audited the same way and confirming **no new bug patterns** — same recurring categories (the `row`/`row_offset` alias, `UVALUES` `variants_*` placement style, new upstream fields the hand file hasn't absorbed yet), none of `EN_10_6IP`'s unit-drift problem (SI hand file already uses SI units correctly), and one already-known, harmless finding: `normalize` renamed `## U-Values` → `## U-values` (case only — matches known issue #18 in the top-level `HANDOFF.md`). One known locator limitation remains, IP-specific: `ADDNL_VENT.ducts`'s entry marker only resolves against a filled workbook, not a blank template.
+6. **A unit string like `footprint_unit: "M2"` or `SEER_unit: "W/W"` structurally matches the cell-reference regex** (1-3 letters + digits) and would get mistagged `(address)` instead of `(literal)` if classified by value shape alone — first found during the SI audit above and initially left as a documented "known, accepted" limitation (an explanatory code comment only, no actual code change). The user directly challenged that call: *"The 'M2' is a unit (meters squared - e.g. M^2 without the ^). I thought that you had come up with a resolution to this issue yesterday, Please check."* Checking confirmed no fix had actually been implemented — only documented as accepted, twice. **Now genuinely fixed** in `_render_scalar_bullet()` by classifying on the **field name** first (`key == "unit" or key.endswith("_unit")`), before falling through to value-shape heuristics — verified safe by enumerating every `*_unit`/`unit`-named field in the real shape JSON (all are always descriptive unit labels, never real cell references). This is what moved the counts in item 5 above from 888→890 (IP) and 1008→1010 (SI). Regression test: `test_unit_named_field_tagged_literal_even_if_value_looks_like_a_cell_ref` in `test_renderer.py`. **Lesson:** when a limitation is dismissed as "acceptable" without a concrete tried-and-rejected alternative, that's a sign to keep looking rather than document around it.
 
 ## Environment / quick start
 
@@ -82,7 +85,8 @@ phpp-shape-sync timestamps output/EN_10_6IP_new.md output/EN_10_6IP_normalized.m
 
 ## Suggested next steps
 
-- **Decide whether to commit and push the uncommitted work** (see warning at top) — nothing past the initial scaffold is backed up on GitHub right now.
-- **Run the same `generate`/`normalize` pipeline against `EN_10_6` (the SI version)** and its corresponding `EN_10_6_SI.md` hand file — everything so far has been verified against `EN_10_6IP` specifically; the SI path exercises the same code but hasn't been diff-audited the same way.
+- **Commit and push the current uncommitted changes** (see repo-state section above) — the SI audit's doc updates plus the `*_unit` field-name classification fix (code + test + fixture + docs), not yet asked-for.
+- **Both `EN_10_6IP` (IP) and `EN_10_6` (SI) are now diff-audited** — the other 5 upstream shape versions (`EN_10_3`, `EN_10_4A`, `EN_10_4IP`, `EN_9_6A`, `EN_9_7IP`) have no corresponding local hand file to audit against at all, so there's nothing further to diff-audit here unless `PHX_pyxl`/`PHX_xlwg` add support for one of those PHPP versions.
 - **Consider whether the two still-open field-map-data issues** (stale SI units in the `_IP` hand file; `ADDNL_VENT.ducts` needing a filled workbook) are worth acting on in `PHX_pyxl`/`PHX_xlwg` themselves — `phpp-shape-sync` surfaces these but deliberately never edits those repos.
 - **The table-vs-bullets majority-vote heuristic (`renderer.py`) is tuned, not proven** — if a future PHPP version's shape JSON introduces a genuinely new dict shape, verify `generate`'s output against that version's hand file (once one exists) before trusting it.
+- **Remember to commit and push again** once new work accumulates — this project's norm (established this session) is commits only on explicit request, so uncommitted work can build up silently across a long session.

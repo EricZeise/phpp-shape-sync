@@ -28,6 +28,20 @@ def test_pattern_a_null_option_rendered(mini_markdown: str) -> None:
     assert "`2`: *(null)*" in mini_markdown
 
 
+def test_unit_named_field_tagged_literal_even_if_value_looks_like_a_cell_ref(mini_markdown: str) -> None:
+    """Regression test: a unit string like "M2" or "W/W" structurally
+    resembles a cell reference (1-3 letters + digits), which would
+    otherwise mislabel it (address) instead of (literal) -- e.g. the real
+    upstream `footprint_unit: "M2"`/`SEER_unit`. Checking the field name
+    (`*_unit`/`unit`) resolves this precisely, confirmed against both the
+    real EN_10_6IP and EN_10_6 (SI) hand files, where these are always
+    (literal).
+    """
+    assert "- `footprint_unit` (literal): `M2`" in mini_markdown
+    assert "- `footprint_unit` (address): `M2`" not in mini_markdown
+    assert "- `SEER_unit` (literal): `W/W`" in mini_markdown
+
+
 def test_depth0_scalar_config_bullet(mini_markdown: str) -> None:
     assert "**Configuration:**" in mini_markdown
     assert "- `config_x` (literal): `5`" in mini_markdown
