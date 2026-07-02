@@ -51,6 +51,47 @@ def test_scalar_nested_in_section_tagged_address(mini_markdown: str) -> None:
     assert "- `flag` (address): `Z11`" in mini_markdown
 
 
+def test_scalar_siblings_of_an_input_item_still_become_a_table(mini_markdown: str) -> None:
+    """Regression test: a dict mixing one InputItem field with plain
+    column-letter scalar fields (e.g. ELEC_NON_RES.lighting_rows.inputs,
+    which mixes `installed_power` with 22 plain scalar fields) must still
+    table-ize the scalar siblings -- they were previously wrongly demoted
+    to bullets solely because an InputItem sibling was also present in the
+    same dict, even though the two partitions render as separate blocks.
+    """
+    assert "| `solo_input_item` | S | W/FT2 |" in mini_markdown
+    assert "| Field | Column |\n|-------|--------|\n| `scalar_one` | C |" in mini_markdown
+    assert "- `scalar_one` (literal): `C`" not in mini_markdown
+
+
+def test_bare_number_sibling_of_row_shaped_input_items_joins_the_row_table(mini_markdown: str) -> None:
+    """Regression test: a bare int/float sibling of row-shaped InputItem
+    fields (e.g. DHW branch_piping's `num_taps: 4`, alongside `water_temp`/
+    `diameter`/`total_length` InputItems) represents an implicit row
+    number and must join the same row table -- not fall to a bullet in
+    `items`, where `_read_row_offset_section` (which only ever iterates
+    `row_fields`) would silently never read it.
+    """
+    assert "| `row_item_one` | 1 | F |" in mini_markdown
+    assert "| `row_item_two` | 2 | IN |" in mini_markdown
+    assert "| `bare_count` | 4 |  |" in mini_markdown
+    assert "- `bare_count` (literal): `4`" not in mini_markdown
+
+
+def test_non_column_scalar_dict_stays_bullets_not_mislabeled_as_table(mini_markdown: str) -> None:
+    """Regression test: a dict of purely descriptive (non-column-letter)
+    scalar text -- e.g. Variants ventilation.input_item_names, none of
+    whose values are real columns -- must stay bullets. Broadening the
+    depth>=1 table rule to apply unconditionally (the earlier fix for
+    Climate.ud_block) went too far and mislabeled this kind of dict as a
+    "Field | Column" table, which is actively wrong: these values were
+    never column references.
+    """
+    assert "- `name_one` (literal): `Ventilation type`" in mini_markdown
+    assert "- `name_two` (literal): `Design air flow rate (maximum)`" in mini_markdown
+    assert "| `name_one` | Ventilation type |" not in mini_markdown
+
+
 def test_row_shaped_input_item_dict_becomes_table(mini_markdown: str) -> None:
     assert "| Field | Row | Unit |" in mini_markdown
     assert "| `item1` | 1 | U |" in mini_markdown

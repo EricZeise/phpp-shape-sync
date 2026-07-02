@@ -34,7 +34,9 @@ github_source.py     (list/fetch upstream shape JSON, unauthenticated GitHub API
  └──────┬──────┘
      normalizer.py       (cross-check a generated file against a real workbook via openpyxl)
         ↓
-     cli.py              (Click CLI: list-versions / check / generate / normalize)
+     metadata.py         (provenance comment block: source commit, generated/normalized timestamps)
+        ↓
+     cli.py              (Click CLI: list-versions / check / generate / normalize / timestamps)
 ```
 
 ### Shape-driven rendering, not per-worksheet hardcoding
@@ -44,6 +46,26 @@ The local markdown format supports six addressing strategies (label-anchored, he
 Two deliberate simplifications versus the hand-written files:
 - No `(input)`/`(output)` tag is emitted — upstream JSON carries no such marker; it was added by hand locally.
 - A few depth-0 flat scalar dicts (e.g. `summary_rows`, `PV.columns`) always render as bullets here, even in the handful of spots where the hand-written file inconsistently used a table for the identical shape. Both forms parse to equivalent data.
+
+### Provenance metadata: knowing which upstream commit a file came from
+
+PH-Tools/PHX can edit a shape file's *content* to fix bugs without changing its version stem — confirmed directly (`gh api "repos/PH-Tools/PHX/commits?path=PHX/PHPP/phpp_localization/EN_10_6IP.json&per_page=1"`): `EN_10_6IP.json` was last touched 2025-09-30, while its six siblings were all last touched 2025-03-08. Without a record of *which* upstream state a given `output/*.md` came from, two files sharing the same `<version>_new.md` name from different days are indistinguishable.
+
+`metadata.py` embeds a small `key: value` block inside a single HTML comment in the file's preamble (before the first `## ` heading) — the same region `normalize`'s own `<!-- normalized: ... -->` annotations already live in safely, invisible to `map_parser.py` and to any hand-written file that predates this feature:
+
+```
+<!-- phpp-shape-sync metadata
+     source_version: EN_10_6IP
+     source_commit_sha: 6e248142dffe9241dc5ef0d80d63ce2a7c084162
+     source_commit_date: 2025-09-30T12:17:31Z
+     generated_at: 2026-07-02T18:50:42Z
+     normalized_at: 2026-07-02T18:51:10Z
+     normalized_against: /Users/smini/Documents/Coding/PHX_pyxl/Data/Example_IP.xlsx
+     normalized_workbook_mtime: 2026-06-29T18:03:10Z
+-->
+```
+
+`generate` writes `source_version`/`source_commit_sha`/`source_commit_date` (from `github_source.get_file_last_commit()`, best-effort — never blocks `generate` if the extra API call fails) and `generated_at`. `normalize` merges in `normalized_at`/`normalized_against`/`normalized_workbook_mtime` via `upsert_metadata_block()`, which updates the *existing* block in place rather than adding a second one, so a normalized file still carries its original `generate`-time provenance. The `timestamps` command (see Commands below) reads this block back out, for one file or as a comparison between two.
 
 ### Validation loop
 
@@ -95,18 +117,20 @@ phpp-shape-sync/
 ├── src/
 │   └── phpp_shape_sync/
 │       ├── __init__.py
-│       ├── cli.py             ← Click CLI: list-versions / check / generate / normalize, validates via PHX_pyxl's map_parser
-│       ├── github_source.py   ← list/fetch upstream shape JSON (unauthenticated GitHub API, PH-Tools/PHX)
+│       ├── cli.py             ← Click CLI: list-versions / check / generate / normalize / timestamps, validates via PHX_pyxl's map_parser
+│       ├── github_source.py   ← list/fetch upstream shape JSON + get_file_last_commit() (unauthenticated GitHub API, PH-Tools/PHX)
 │       ├── cache.py           ← persists last-seen JSON per version under cache/
 │       ├── diff.py            ← structural dict diff (added/removed/changed leaf paths)
 │       ├── renderer.py        ← shape JSON -> local markdown field-map renderer (the core piece)
-│       └── normalizer.py      ← cross-checks a generated file against a real .xlsx via openpyxl + PHX_pyxl's locators
+│       ├── normalizer.py      ← cross-checks a generated file against a real .xlsx via openpyxl + PHX_pyxl's locators
+│       └── metadata.py        ← reads/writes the provenance comment block (source commit, generated/normalized timestamps)
 ├── cache/                     ← gitignored; snapshots of last-seen upstream JSON, one per version
 ├── output/                    ← generated `<version>_new.md` / `<version>_normalized.md` files land here
 └── tests/
     ├── test_renderer.py       ← per-pattern unit tests + real-fixture integration test
     ├── test_diff.py
     ├── test_normalizer.py     ← per-scenario tests against a synthetic openpyxl-built workbook fixture
+    ├── test_metadata.py       ← extract/render/upsert round-tripping, including a simulated generate->normalize sequence
     └── fixtures/
         ├── mini_shape.json    ← small synthetic shape covering every renderer pattern
         └── EN_10_6IP.json     ← real upstream shape file, saved for offline/deterministic tests
@@ -116,37 +140,142 @@ phpp-shape-sync/
 
 ## Commands
 
+### Setup
+
 ```bash
-# Install in dev mode
 python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
+```
 
-# Run tests (38 tests, no network needed)
-pytest tests/ -v
+### Running the test suite
 
-# List PHPP shape-file versions available upstream
-phpp-shape-sync list-versions
+```bash
+pytest tests/ -v          # 48 tests, no network needed
+```
 
-# Fetch one version and report what's changed since the last check
+### `phpp-shape-sync list-versions` — list upstream PHPP shape-file versions
+
+```bash
+phpp-shape-sync list-versions [--timestamps/--no-timestamps]
+```
+
+- `--timestamps/--no-timestamps` — also show each version's last upstream commit date, via `github_source.get_file_last_commit()` (one extra API call per version; default: `--no-timestamps`). A shape file's content can be edited without its version stem changing, so this can genuinely differ between neighbors — confirmed for real: `EN_10_6IP` was last touched 2025-09-30 while its six siblings were all last touched 2025-03-08.
+
+Lists every shape-file version available in PH-Tools/PHX's `phpp_localization/` directory, noting which local field-map file each of the two in-use versions (`EN_10_6`, `EN_10_6IP`) corresponds to.
+
+Example:
+
+```bash
+phpp-shape-sync list-versions --timestamps
+```
+
+### `phpp-shape-sync check` — report what changed upstream since the last check
+
+```bash
+phpp-shape-sync check VERSION
+```
+
+- `VERSION` (positional, required) — an upstream shape-file stem, e.g. `EN_10_6IP` or `EN_10_6`. Fetched fresh from PH-Tools/PHX and diffed against the last-cached snapshot for the same version.
+
+Example:
+
+```bash
 phpp-shape-sync check EN_10_6IP
+```
 
-# Render a candidate field-map file to output/<version>_new.md, validated
-# against PHX_pyxl's real map_parser.py
+### `phpp-shape-sync generate` — render a candidate field-map file
+
+```bash
+phpp-shape-sync generate VERSION [--validate/--no-validate]
+```
+
+- `VERSION` (positional, required) — an upstream shape-file stem, e.g. `EN_10_6IP` or `EN_10_6`.
+- `--validate/--no-validate` — validate the generated file parses via `PHX_pyxl`'s real `map_parser.py` (default: `--validate`).
+
+Example:
+
+```bash
 phpp-shape-sync generate EN_10_6IP
+```
 
-# Cross-check that candidate against a real workbook -- adds (input)/(output)
-# tags and corrects sheet names, flags anything that doesn't resolve
-# (~20s: openpyxl loads the full PHPP workbook twice)
+Writes `output/<VERSION>_new.md`.
+
+### `phpp-shape-sync normalize` — cross-check a candidate against a real workbook
+
+```bash
+phpp-shape-sync normalize MAP_FILE PHPP_XLSX [--validate/--no-validate] [--suggest-fixes/--no-suggest-fixes]
+```
+
+- `MAP_FILE` (positional, required) — path to a candidate field-map markdown file (typically `generate`'s output).
+- `PHPP_XLSX` (positional, required) — path to a real, representative PHPP `.xlsx` workbook to resolve locators against (~20s: openpyxl loads it twice).
+- `--validate/--no-validate` — validate the normalized file parses via `PHX_pyxl`'s real `map_parser.py` (default: `--validate`).
+- `--suggest-fixes/--no-suggest-fixes` — fuzzy-match unresolved locators against real workbook text and auto-apply single, unambiguous, high-confidence fixes (always annotated); weaker matches are listed as suggestions instead (default: `--no-suggest-fixes` — off, never guesses unless asked).
+
+Examples:
+
+```bash
 phpp-shape-sync normalize output/EN_10_6IP_new.md ../PHX_pyxl/Data/Example_IP.xlsx
-
-# Same, but also fuzzy-match and auto-apply unambiguous, high-confidence
-# fixes for locators that don't resolve (always visibly annotated)
 phpp-shape-sync normalize output/EN_10_6IP_new.md ../PHX_pyxl/Data/Example_IP.xlsx --suggest-fixes
+```
 
-# Then review by hand, e.g.:
+Writes `output/<stem>_normalized.md`. Then review by hand, e.g.:
+
+```bash
 diff output/EN_10_6IP_normalized.md ../PHX_pyxl/phpp-field-mapping/EN_10_6_IP.md
 ```
+
+### `phpp-shape-sync timestamps` — show or compare embedded provenance metadata
+
+```bash
+phpp-shape-sync timestamps MAP_FILE [MAP_FILE2]
+```
+
+- `MAP_FILE` (positional, required) — a `generate`d/`normalize`d markdown field-map file to read the provenance metadata block from (see "Provenance metadata" above).
+- `MAP_FILE2` (positional, optional) — a second such file. When given, both files' metadata are shown, followed by a comparison: whether they share the same `source_version`/`source_commit_sha` (identical upstream content vs. genuinely different), which was `generated_at`/`normalized_at` more recently, and whether one has been normalized and the other hasn't.
+
+Neither argument needs to have a metadata block at all — a hand-written file, or one generated before this feature existed, is reported as "No phpp-shape-sync metadata found" rather than raising an error.
+
+Examples:
+
+```bash
+phpp-shape-sync timestamps output/EN_10_6IP_new.md
+phpp-shape-sync timestamps output/EN_10_6IP_new.md output/EN_10_6IP_normalized.md
+```
+
+---
+
+## Known Limitations
+
+`generate` + `normalize` (optionally `--suggest-fixes`) is not guaranteed to produce a file that's structurally identical to a hand-edited field map from the same source, even after every known renderer bug is fixed. Verified by parsing both `EN_10_6IP.json`'s pipeline output and the real `PHX_pyxl/phpp-field-mapping/EN_10_6_IP.md` through the actual `map_parser.py` and diffing the *parsed dicts* (not text) — 888 of ~931 leaf values came out identical; the rest fall into four categories:
+
+### 1. Cosmetic-only — zero functional impact
+
+- **`row` vs `row_offset` key naming** on DHW piping row-tables — purely which table header text the renderer emits (`Field | Row | Unit` vs `Field | Row Offset | Unit`); `reader.py` consumes both identically via `.get("row_offset", field_spec.get("row", 0))`.
+- **Prose, headings, `<!-- normalized: ... -->` audit comments** — `map_parser.py` never reads free text outside its recognized bullet/table/heading structures.
+- A handful of depth-0 flat scalar dicts (e.g. `summary_rows`, `PV.columns`) render as bullets here even where the hand file inconsistently used a table for the identical shape (see "Shape-driven rendering" above) — both forms parse to equivalent literal values.
+
+### 2. Genuine upstream drift the hand file hasn't absorbed yet
+
+The largest surviving category (~123 changed leaf values in the `EN_10_6IP` case) is almost entirely **stale SI units in a file named `_IP`**: `ADDNL_VENT`, `AREAS`, `COMPONENTS`, `WINDOWS`, `COOLING_UNITS`, `CLIMATE`, `UVALUES`, and `SHADING` all still carry metric units (`MM`, `M2`, `W/MK`, `M3/HR`) in the hand-maintained file, while `generate`'s pipeline correctly resolves imperial units (`IN`, `FT2`, `BTU/HR-FT-F`, `CFM`) from current upstream JSON — on top of the already-documented `IP_`-prefixed named ranges and the `U-Values`→`R-Values` sheet rename. This is upstream having moved on, not a rendering defect; a human has to decide whether and how to backport it into the hand-maintained files, which `normalize` deliberately never does automatically (see Constraints below).
+
+### 3. Locator issues needing a human, not a renderer fix
+
+- **`ADDNL_VENT.ducts`'s entry marker only resolves against a filled workbook.** Run `normalize` against `Empty_IP.xlsx` (a genuinely blank template) and this locator stays unresolved even with `--suggest-fixes`, because the repeating block's `"1"` row marker simply isn't present as text anywhere in a template with no data entered yet. Run against `Example_IP.xlsx` (filled with real data) and it resolves cleanly. **Always prefer a filled, representative workbook over a blank template when running `normalize`** — a blank template can under-resolve repeating-block locators that a filled example satisfies.
+
+### 4. The table-vs-bullets classification is a heuristic, not a guarantee
+
+`_render_dict_field`'s decision for a flat scalar dict nested inside a section (table vs. bullets) is a **majority vote**: it renders as a `Field | Column` table when column-shaped values outnumber non-column ones (`column_like * 2 > len(non_none)`), tolerating a minority of stray non-column values (e.g. Climate `ud_block.input_columns`, 24/25 real columns with one `summer_delta_t_unit: "DELTA-F"` outlier) without mistaking a dict of mostly-non-column values (e.g. Variants `ventilation.input_item_names`, 0 real columns) for one. This threshold was tuned against every case found in the real `EN_10_6IP`/`EN_10_6` shape files, including two real bugs it fixed along the way:
+
+- A dict mixing exactly one genuine column (e.g. `UVALUES.constructor`'s `result_val_col: "R"`) among many non-column config values (`rsi_row_offset`, `phpp_id_num_col_offset`, etc.) must **not** table-ize the whole group — an earlier `any()`-based version did, mislabeling `rsi_row_offset: 4` as if `4` were a column letter (the same class of danger as the historical `DELTA-C` bug that once crashed `PHX_xlwg`'s AppleScript call outright).
+- A dict's own table-worthiness must not depend on whether a *sibling* partition (an `InputItem` field like `installed_power` or `display_name`) also happens to live in the same dict — they render as separate blocks regardless, so gating one partition's decision on another's presence previously demoted `ELEC_NON_RES.lighting_rows`'s 22 scalar fields to bullets for no good reason.
+- A bare int/float scalar sibling of row-shaped `InputItem` fields (e.g. `DHW.branch_piping`'s `num_taps: 4`) is treated as an implicit row number and folded into the same row table — left as a scalar it would land in `items`, where `_read_row_offset_section` (which only ever iterates `row_fields`) would silently never read it.
+
+Despite this tuning, **the majority-vote rule is not proven correct for every shape upstream could ever introduce** — a future dict with, say, an even split of column-like and non-column values, or a very small sample size, has no verified-correct answer here. Any new PHPP version's shape file is worth spot-checking with `generate` + `normalize` + a manual diff against the corresponding hand file before trusting the classification blindly, exactly as this project's own test suite (`tests/test_renderer.py`) does for the cases discovered so far.
+
+### 5. Provenance metadata is best-effort, not guaranteed complete
+
+`generate`'s `source_commit_sha`/`source_commit_date` fields come from a second, separate GitHub API call (`get_file_last_commit()`) beyond the shape-file fetch itself — if that call fails or is rate-limited, `generate` still succeeds and still writes a metadata block, just without those two fields (`source_version`/`generated_at` are always present, since they don't depend on the network). `timestamps`/`list-versions --timestamps` handle a missing field by omitting it from the comparison rather than erroring, but a file generated during a GitHub outage or rate-limit window will have a visibly thinner provenance record than usual.
 
 ---
 

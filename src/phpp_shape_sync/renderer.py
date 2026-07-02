@@ -278,6 +278,30 @@ def _render_dict_field(key: str, value: dict[str, Any], depth: int) -> list[str]
         k: v for k, v in input_item_fields.items() if k not in both_set_fields
     }
 
+    # A bare int/float scalar sibling of row-shaped InputItem fields (e.g.
+    # DHW `branch_piping`'s `num_taps: 4`, alongside `water_temp`/`diameter`/
+    # `total_length` InputItems with `row` set) represents an implicit row
+    # number, not a literal config value -- confirmed against the real hand
+    # file, which folds it into the same row table. Left as a scalar it
+    # falls to a bullet in `items`, where `_read_row_offset_section` (which
+    # only ever iterates `row_fields`) would silently never read it.
+    row_shaped = input_item_fields and all(
+        v.get("row") is not None and v.get("column") is None
+        for v in input_item_fields.values()
+    )
+    if row_shaped:
+        implied_row_fields = {
+            k: v for k, v in scalar_fields.items() if isinstance(v, (int, float))
+        }
+        if implied_row_fields:
+            input_item_fields = {
+                **input_item_fields,
+                **{k: {"row": v, "unit": None} for k, v in implied_row_fields.items()},
+            }
+            scalar_fields = {
+                k: v for k, v in scalar_fields.items() if k not in implied_row_fields
+            }
+
     blocks: list[str] = []
     if appliance_fields:
         blocks.extend(_render_appliance_table(appliance_fields))
@@ -293,12 +317,34 @@ def _render_dict_field(key: str, value: dict[str, Any], depth: int) -> list[str]
         if blocks:
             blocks.append("")
         # Nested one level inside an existing section (depth >= 1), a flat
-        # scalar dict renders as a table even if a stray non-column value
-        # sneaks in (e.g. Climate ud_block's `*_unit` fields living
-        # alongside its column-letter fields in the same upstream dict) --
-        # confirmed against the real shape file. Promoted to its own H3
-        # (depth 0) it always renders as bullets instead (see docstring).
-        use_table = depth >= 1 and not input_item_fields and not appliance_fields
+        # scalar dict renders as a table when column-shaped values are a
+        # majority of it -- tolerating a minority of stray non-column values
+        # mixed in (e.g. Climate ud_block's `input_columns`, 24/25 real
+        # columns with one `summer_delta_t_unit: "DELTA-F"` outlier) without
+        # mistaking a dict of mostly-non-column values for one. A single
+        # `any()` match is NOT enough: UVALUES `constructor`'s scalar
+        # leftover mixes one genuine column (`result_val_col: "R"`) among
+        # eleven offset/unit config values (`rsi_row_offset`,
+        # `phpp_id_num_col_offset`, etc.) -- `any()` swept the whole group
+        # into a "Field | Column" table, mislabeling e.g.
+        # `rsi_row_offset: 4` as if `4` were a column letter (the same class
+        # of danger as the `DELTA-C` bug once found in this field map: a
+        # non-column value fed to something expecting a column can silently
+        # resolve to a nonsense index, or crash outright on some backends).
+        # A dict of purely descriptive text (e.g. Variants
+        # `ventilation.input_item_names`, 0 real columns) still correctly
+        # stays bullets. Promoted to its own H3 (depth 0) it always renders
+        # as bullets instead (see docstring). Whether *other* partitions
+        # (input_item_fields, appliance_fields) are also present in this
+        # dict is irrelevant here -- they're rendered as their own separate
+        # blocks above, so it must not gate this partition's own table
+        # decision (this exact mistake previously misrendered
+        # ELEC_NON_RES.lighting_rows.inputs's 22 scalar fields as bullets
+        # merely because `installed_power`, a sibling InputItem, also lived
+        # in the same dict -- confirmed by diffing the real hand file).
+        non_none = [v for v in scalar_fields.values() if v is not None]
+        column_like = sum(1 for v in non_none if _looks_like_column(v))
+        use_table = depth >= 1 and non_none and column_like * 2 > len(non_none)
         if use_table:
             blocks.extend(_render_flat_column_table(scalar_fields))
         else:

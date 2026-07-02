@@ -26,6 +26,11 @@ pip install -e ".[dev]"
 # See what PHPP versions/localizations PHX ships upstream
 phpp-shape-sync list-versions
 
+# Same, but also show each version's last upstream commit date (one extra
+# API call per version) -- a shape file's content can be edited without
+# its version stem changing, so this can differ between neighbors.
+phpp-shape-sync list-versions --timestamps
+
 # Fetch one version and report what's changed since the last check
 # (first run has no cache, so everything is reported as new)
 phpp-shape-sync check EN_10_6IP
@@ -49,6 +54,12 @@ phpp-shape-sync normalize output/EN_10_6IP_new.md ../PHX_pyxl/Data/Example_IP.xl
 
 # Then review by hand, e.g.:
 diff output/EN_10_6IP_normalized.md ../PHX_pyxl/phpp-field-mapping/EN_10_6_IP.md
+
+# Show the provenance metadata generate/normalize embedded in a file, or
+# compare two files' metadata (same upstream commit? which is newer? has
+# either been normalized?)
+phpp-shape-sync timestamps output/EN_10_6IP_new.md
+phpp-shape-sync timestamps output/EN_10_6IP_new.md output/EN_10_6IP_normalized.md
 ```
 
 `GITHUB_TOKEN` is optional (raises the unauthenticated GitHub API rate limit
@@ -142,6 +153,52 @@ DHW wording fix already documented as known issue #4 in the top-level
 Output lands at `output/<stem>_normalized.md` (`_new` suffix stripped from
 the input's stem if present) — same "never overwrite" rule as `generate`.
 
+## Provenance metadata
+
+PH-Tools/PHX can edit a shape file's *content* to fix bugs without changing
+its version stem — confirmed for real: `EN_10_6IP.json` was last touched
+2025-09-30 while its six siblings were all last touched 2025-03-08. So two
+`output/EN_10_6IP_new.md` files from different days aren't distinguishable
+by name alone. `generate` and `normalize` embed a small `key: value` block
+inside an HTML comment (invisible to `map_parser.py`, same as `normalize`'s
+own `<!-- normalized: ... -->` annotations) recording the upstream commit,
+when `generate` ran, and — once normalized — when and against which
+workbook. `phpp-shape-sync timestamps FILE [FILE2]` reads it back out, for
+one file or as a comparison between two. A hand-written file, or one
+generated before this feature existed, is reported as having no metadata
+rather than raising an error.
+
+## Known limitations
+
+`generate` + `normalize` is not guaranteed to produce a file structurally
+identical to a hand-edited field map from the same source. Verified by
+parsing both through the real `map_parser.py` and diffing the *parsed
+dicts* (not text): 888 of ~931 leaf values came out identical for
+`EN_10_6IP`; the rest are either genuinely cosmetic (a `row`/`row_offset`
+key-naming choice `reader.py` treats identically, stylistic table-vs-bullets
+choices), real upstream drift the hand file hasn't absorbed yet (stale SI
+units surviving in the `_IP` file, `IP_`-prefixed named ranges), or one
+known locator limitation: **`ADDNL_VENT.ducts`'s entry marker only resolves
+against a filled workbook, not a blank template** — always prefer a filled,
+representative `.xlsx` over a blank one when running `normalize`.
+
+The table-vs-bullets classification for a nested flat scalar dict is a
+**majority vote** (table when column-shaped values outnumber non-column
+ones), tuned against every real case found so far but not proven correct
+for every shape upstream could ever introduce — spot-check a new PHPP
+version's output against the corresponding hand file before trusting it
+blindly.
+
+Provenance metadata is best-effort: `source_commit_sha`/`source_commit_date`
+come from a second GitHub API call beyond the shape-file fetch itself, so a
+file generated during an API failure or rate-limit window will have a
+visibly thinner metadata block (missing those two fields, but never a
+crash).
+
+Full detail, including three real renderer bugs the table-vs-bullets
+tuning uncovered and fixed along the way, is in
+[`docs/phpp-shape-sync-strategy-and-routines.md`](docs/phpp-shape-sync-strategy-and-routines.md#known-limitations).
+
 ## Tests
 
 ```bash
@@ -150,10 +207,13 @@ pytest tests/ -v
 
 Covers each renderer shape pattern against a synthetic fixture
 (`tests/fixtures/mini_shape.json`), an integration test against a real,
-saved shape file (`tests/fixtures/EN_10_6IP.json`), and `normalize` against
+saved shape file (`tests/fixtures/EN_10_6IP.json`), `normalize` against
 small workbooks built with openpyxl at test time (`test_normalizer.py` —
 sheet-name correction, input/output tagging, unresolved-field/sheet/
 named-range annotation, the dispatch-precedence hard/soft/unused
 classification, and `--suggest-fixes`' auto-fix/suggest-only/regression
-behavior). Tests that validate output actually parses via `map_parser.py`
-are skipped if the `PHX_pyxl` sibling repo isn't present on the machine.
+behavior), and the provenance metadata block's extract/render/upsert
+round-tripping including a simulated `generate`-then-`normalize` sequence
+(`test_metadata.py`). Tests that validate output actually parses via
+`map_parser.py` are skipped if the `PHX_pyxl` sibling repo isn't present
+on the machine.

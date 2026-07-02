@@ -33,11 +33,13 @@ def _headers() -> dict[str, str]:
     return headers
 
 
-def list_versions() -> list[dict[str, Any]]:
+def list_versions(*, with_timestamps: bool = False) -> list[dict[str, Any]]:
     """Return the shape-file JSON entries in PH-Tools/PHX's phpp_localization dir.
 
     Each entry: {"version": "EN_10_6IP", "name": "EN_10_6IP.json",
-    "size": int, "sha": str, "download_url": str}.
+    "size": int, "sha": str, "download_url": str}. With *with_timestamps*,
+    each entry also gets "last_commit_sha"/"last_commit_date" (None if the
+    lookup fails) -- costs one extra API call per version, so it's opt-in.
     """
     url = f"{API_BASE}/repos/{REPO}/contents/{SHAPE_DIR}"
     try:
@@ -61,7 +63,38 @@ def list_versions() -> list[dict[str, Any]]:
             }
         )
     entries.sort(key=lambda e: e["version"])
+
+    if with_timestamps:
+        for entry in entries:
+            commit = get_file_last_commit(entry["version"])
+            entry["last_commit_sha"] = commit["sha"] if commit else None
+            entry["last_commit_date"] = commit["date"] if commit else None
+
     return entries
+
+
+def get_file_last_commit(version: str) -> dict[str, str] | None:
+    """Return {"sha", "date"} for the most recent commit touching
+    `<version>.json` upstream, or None if the lookup fails for any reason.
+
+    Best-effort by design: a shape file's *content* can be edited (bug
+    fixes) without its version stem changing, so this is how a version
+    like `EN_10_6IP` gets a genuine "last touched" date distinct from just
+    "when this tool last fetched it" -- but it must never block
+    `generate`/`list-versions` if the extra API call fails or is rate-limited.
+    """
+    url = f"{API_BASE}/repos/{REPO}/commits"
+    params = {"path": f"{SHAPE_DIR}/{version}.json", "per_page": 1}
+    try:
+        resp = requests.get(url, headers=_headers(), params=params, timeout=_TIMEOUT)
+        resp.raise_for_status()
+        commits = resp.json()
+        if not commits:
+            return None
+        commit = commits[0]
+        return {"sha": commit["sha"], "date": commit["commit"]["committer"]["date"]}
+    except (requests.RequestException, KeyError, IndexError, ValueError):
+        return None
 
 
 def fetch_shape_json(version: str) -> dict[str, Any]:

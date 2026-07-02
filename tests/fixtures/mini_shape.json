@@ -20,7 +20,21 @@
         "item2": {"row": 2, "unit": "U"}
       },
       "input_columns": {"colA": "C", "colB": "D"},
-      "flag": "Z11"
+      "flag": "Z11",
+      "mixed_group": {
+        "solo_input_item": {"column": "S", "unit": "W/FT2"},
+        "scalar_one": "C",
+        "scalar_two": "D"
+      },
+      "descriptive_names": {
+        "name_one": "Ventilation type",
+        "name_two": "Design air flow rate (maximum)"
+      },
+      "implied_row_group": {
+        "row_item_one": {"row": 1, "unit": "F"},
+        "row_item_two": {"row": 2, "unit": "IN"},
+        "bare_count": 4
+      }
     },
     "columns_block": {"c1": "A", "c2": "B"},
     "appliances": {

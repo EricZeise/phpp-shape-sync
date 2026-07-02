@@ -1,9 +1,10 @@
 """CLI for phpp-shape-sync.
 
-    phpp-shape-sync list-versions
+    phpp-shape-sync list-versions [--timestamps]
     phpp-shape-sync check <version>
     phpp-shape-sync generate <version> [--no-validate]
     phpp-shape-sync normalize <map_file> <phpp_xlsx> [--no-validate]
+    phpp-shape-sync timestamps <map_file> [<map_file2>]
 
 `version` is an upstream shape-file stem from PH-Tools/PHX's
 phpp_localization/ directory, e.g. EN_10_6IP or EN_10_6.
@@ -12,6 +13,7 @@ phpp_localization/ directory, e.g. EN_10_6IP or EN_10_6.
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import click
@@ -19,6 +21,7 @@ import click
 from phpp_shape_sync import cache, github_source
 from phpp_shape_sync.diff import diff_shapes
 from phpp_shape_sync.github_source import GitHubSourceError
+from phpp_shape_sync.metadata import extract_metadata, upsert_metadata_block
 from phpp_shape_sync.normalizer import MAP_PARSER_SRC, ensure_phpp_tool_importable, normalize
 from phpp_shape_sync.renderer import render_shape
 
@@ -34,16 +37,29 @@ _KNOWN_LOCAL_COUNTERPARTS = {
 }
 
 
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @click.group()
 def main() -> None:
     """Check PH-Tools/PHX for PHPP shape-file updates and generate candidate field maps."""
 
 
 @main.command("list-versions")
-def list_versions_cmd() -> None:
+@click.option(
+    "--timestamps/--no-timestamps",
+    default=False,
+    help=(
+        "Show each version's last upstream commit date (one extra API call "
+        "per version -- a shape file's content can be edited without its "
+        "version stem changing, so this can differ from its neighbors)."
+    ),
+)
+def list_versions_cmd(timestamps: bool) -> None:
     """List the PHPP shape-file versions available upstream."""
     try:
-        versions = github_source.list_versions()
+        versions = github_source.list_versions(with_timestamps=timestamps)
     except GitHubSourceError as exc:
         click.echo(f"Error: {exc}", err=True)
         sys.exit(1)
@@ -55,6 +71,9 @@ def list_versions_cmd() -> None:
     for entry in versions:
         counterpart = _KNOWN_LOCAL_COUNTERPARTS.get(entry["version"])
         line = f"{entry['version']:<12} {entry['size']:>7} bytes  sha {entry['sha'][:10]}"
+        if timestamps:
+            date = entry.get("last_commit_date") or "unknown"
+            line += f"  last upstream change: {date}"
         if counterpart:
             line += f"  -> {counterpart}"
         click.echo(line)
@@ -102,7 +121,14 @@ def generate_cmd(version: str, validate: bool) -> None:
 
     cache.save_cache(version, data)
 
-    markdown = render_shape(data, version)
+    fields = {"source_version": version}
+    commit = github_source.get_file_last_commit(version)
+    if commit:
+        fields["source_commit_sha"] = commit["sha"]
+        fields["source_commit_date"] = commit["date"]
+    fields["generated_at"] = _utc_now()
+    markdown = upsert_metadata_block(render_shape(data, version), fields)
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUTPUT_DIR / f"{version}_new.md"
     out_path.write_text(markdown, encoding="utf-8")
@@ -153,6 +179,17 @@ def normalize_cmd(map_file: Path, phpp_xlsx: Path, validate: bool, suggest_fixes
         click.echo(f"Error: {exc}", err=True)
         sys.exit(1)
 
+    workbook_fields = {
+        "normalized_at": _utc_now(),
+        "normalized_against": str(phpp_xlsx),
+    }
+    try:
+        mtime = datetime.fromtimestamp(phpp_xlsx.stat().st_mtime, tz=timezone.utc)
+        workbook_fields["normalized_workbook_mtime"] = mtime.strftime("%Y-%m-%dT%H:%M:%SZ")
+    except OSError:
+        pass
+    patched = upsert_metadata_block(patched, workbook_fields)
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     stem = map_file.stem
     if stem.endswith("_new"):
@@ -166,6 +203,92 @@ def normalize_cmd(map_file: Path, phpp_xlsx: Path, validate: bool, suggest_fixes
 
     if validate:
         _validate_output(out_path)
+
+
+_METADATA_FIELD_ORDER = [
+    "source_version",
+    "source_commit_sha",
+    "source_commit_date",
+    "generated_at",
+    "normalized_at",
+    "normalized_against",
+    "normalized_workbook_mtime",
+]
+
+
+@main.command("timestamps")
+@click.argument("map_file", type=click.Path(exists=True, path_type=Path))
+@click.argument("map_file2", type=click.Path(exists=True, path_type=Path), required=False)
+def timestamps_cmd(map_file: Path, map_file2: Path | None) -> None:
+    """Show MAP_FILE's embedded phpp-shape-sync metadata, or compare two files.
+
+    Reads the provenance comment `generate`/`normalize` embed (source
+    version, upstream commit, when it was generated/normalized, and
+    against which workbook) -- not present at all on a hand-written file
+    or one generated before this feature existed, which is reported
+    plainly rather than treated as an error.
+    """
+    _print_metadata(map_file)
+    if map_file2 is None:
+        return
+
+    click.echo("")
+    _print_metadata(map_file2)
+    click.echo("")
+    click.echo("Comparison:")
+    _compare_metadata(map_file, map_file2)
+
+
+def _print_metadata(path: Path) -> None:
+    fields = extract_metadata(path.read_text(encoding="utf-8"))
+    click.echo(f"{path}")
+    if not fields:
+        click.echo("  No phpp-shape-sync metadata found (hand-written file, or "
+                   "generated before this feature existed).")
+        return
+    ordered_keys = [k for k in _METADATA_FIELD_ORDER if k in fields]
+    ordered_keys += [k for k in fields if k not in _METADATA_FIELD_ORDER]
+    for key in ordered_keys:
+        click.echo(f"  {key + ':':<28} {fields[key]}")
+
+
+def _compare_metadata(path1: Path, path2: Path) -> None:
+    fields1 = extract_metadata(path1.read_text(encoding="utf-8"))
+    fields2 = extract_metadata(path2.read_text(encoding="utf-8"))
+
+    if not fields1 or not fields2:
+        click.echo("  At least one file has no metadata -- nothing to compare.")
+        return
+
+    v1, v2 = fields1.get("source_version"), fields2.get("source_version")
+    if v1 and v2 and v1 != v2:
+        click.echo(f"  Different source versions: {v1!r} vs {v2!r}.")
+    elif v1 and v2:
+        click.echo(f"  Same source version: {v1!r}.")
+
+    c1, c2 = fields1.get("source_commit_sha"), fields2.get("source_commit_sha")
+    if c1 and c2:
+        if c1 == c2:
+            click.echo("  Same upstream commit -- both generated from identical source content.")
+        else:
+            click.echo(f"  Different upstream commits ({c1[:10]} vs {c2[:10]}) -- "
+                       "source content may differ even if the version stem matches.")
+
+    g1, g2 = fields1.get("generated_at"), fields2.get("generated_at")
+    if g1 and g2 and g1 != g2:
+        newer = path1 if g1 > g2 else path2
+        click.echo(f"  {newer} was generated more recently ({max(g1, g2)}).")
+
+    n1, n2 = "normalized_at" in fields1, "normalized_at" in fields2
+    if n1 != n2:
+        normalized_path = path1 if n1 else path2
+        unnormalized_path = path2 if n1 else path1
+        click.echo(f"  {normalized_path} has been normalized; {unnormalized_path} has not.")
+    elif n1 and n2:
+        na1, na2 = fields1.get("normalized_at"), fields2.get("normalized_at")
+        if na1 and na2 and na1 != na2:
+            newer = path1 if na1 > na2 else path2
+            click.echo(f"  {newer} was normalized more recently ({max(na1, na2)}).")
 
 
 def _validate_output(path: Path) -> None:
