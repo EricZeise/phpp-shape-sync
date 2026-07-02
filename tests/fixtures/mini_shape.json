@@ -1,0 +1,36 @@
+{
+  "TEST": {
+    "name": "Test Sheet",
+    "field_a": {
+      "locator_col": "A",
+      "locator_string": "Label A",
+      "input_column": "B",
+      "input_row_offset": 1,
+      "unit": "M",
+      "options": {"1": "one", "2": null}
+    },
+    "config_x": 5,
+    "section_c": {
+      "locator_col_header": "H",
+      "locator_string_header": "Header C",
+      "locator_col_entry": "H",
+      "locator_string_entry": "Entry C",
+      "items": {
+        "item1": {"row": 1, "unit": "U"},
+        "item2": {"row": 2, "unit": "U"}
+      },
+      "input_columns": {"colA": "C", "colB": "D"},
+      "flag": "Z11"
+    },
+    "columns_block": {"c1": "A", "c2": "B"},
+    "appliances": {
+      "dishwasher": {"data": 10, "selection": 9, "selection_options": {"1": "opt1"}},
+      "fridge": {"data": 11}
+    },
+    "single_addr": {"column": "C", "row": 100, "unit": "M2"},
+    "opts_field": {"options": {"0": "no", "1": "yes"}},
+    "named_ranges": {"nr1": "Foo_Bar"},
+    "empty_stub": {},
+    "unset_field": null
+  }
+}
