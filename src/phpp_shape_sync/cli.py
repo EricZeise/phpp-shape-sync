@@ -19,6 +19,7 @@ from pathlib import Path
 import click
 
 from phpp_shape_sync import cache, github_source
+from phpp_shape_sync.atomic import atomic_write_text
 from phpp_shape_sync.diff import diff_shapes
 from phpp_shape_sync.github_source import GitHubSourceError
 from phpp_shape_sync.metadata import extract_metadata, upsert_metadata_block
@@ -129,9 +130,8 @@ def generate_cmd(version: str, validate: bool) -> None:
     fields["generated_at"] = _utc_now()
     markdown = upsert_metadata_block(render_shape(data, version), fields)
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUTPUT_DIR / f"{version}_new.md"
-    out_path.write_text(markdown, encoding="utf-8")
+    atomic_write_text(out_path, markdown)
     click.echo(f"Wrote {out_path}")
 
     counterpart = _KNOWN_LOCAL_COUNTERPARTS.get(version)
@@ -190,12 +190,10 @@ def normalize_cmd(map_file: Path, phpp_xlsx: Path, validate: bool, suggest_fixes
         pass
     patched = upsert_metadata_block(patched, workbook_fields)
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     stem = map_file.stem
-    if stem.endswith("_new"):
-        stem = stem[: -len("_new")]
+    stem = stem.removesuffix("_new")
     out_path = OUTPUT_DIR / f"{stem}_normalized.md"
-    out_path.write_text(patched, encoding="utf-8")
+    atomic_write_text(out_path, patched)
     click.echo(f"Wrote {out_path}")
     click.echo("")
     for line in report.summary_lines():
@@ -243,8 +241,10 @@ def _print_metadata(path: Path) -> None:
     fields = extract_metadata(path.read_text(encoding="utf-8"))
     click.echo(f"{path}")
     if not fields:
-        click.echo("  No phpp-shape-sync metadata found (hand-written file, or "
-                   "generated before this feature existed).")
+        click.echo(
+            "  No phpp-shape-sync metadata found (hand-written file, or "
+            "generated before this feature existed)."
+        )
         return
     ordered_keys = [k for k in _METADATA_FIELD_ORDER if k in fields]
     ordered_keys += [k for k in fields if k not in _METADATA_FIELD_ORDER]
@@ -271,8 +271,10 @@ def _compare_metadata(path1: Path, path2: Path) -> None:
         if c1 == c2:
             click.echo("  Same upstream commit -- both generated from identical source content.")
         else:
-            click.echo(f"  Different upstream commits ({c1[:10]} vs {c2[:10]}) -- "
-                       "source content may differ even if the version stem matches.")
+            click.echo(
+                f"  Different upstream commits ({c1[:10]} vs {c2[:10]}) -- "
+                "source content may differ even if the version stem matches."
+            )
 
     g1, g2 = fields1.get("generated_at"), fields2.get("generated_at")
     if g1 and g2 and g1 != g2:
@@ -297,8 +299,7 @@ def _validate_output(path: Path) -> None:
         from phpp_tool.map_parser import FieldMapError, parse_field_map
     except ImportError as exc:
         click.echo(
-            f"Skipping validation -- couldn't import map_parser from "
-            f"{MAP_PARSER_SRC}: {exc}",
+            f"Skipping validation -- couldn't import map_parser from {MAP_PARSER_SRC}: {exc}",
             err=True,
         )
         return

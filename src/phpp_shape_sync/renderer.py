@@ -44,7 +44,7 @@ def render_shape(worksheet_key_to_data: dict[str, Any], version: str) -> str:
         "hand-maintained local field map -- it is not meant to replace it "
         "automatically.",
         "",
-        "!!! note \"Locator pattern\"",
+        '!!! note "Locator pattern"',
         "    PHX locates fields by searching for `locator_string` in "
         "`locator_col`, then reads/writes at `input_column` offset by "
         "`input_row_offset` rows from the found row.",
@@ -92,11 +92,7 @@ def _is_header_entry(d: Any) -> bool:
 
 
 def _is_options_only(d: Any) -> bool:
-    return (
-        isinstance(d, dict)
-        and set(d.keys()) == {"options"}
-        and isinstance(d["options"], dict)
-    )
+    return isinstance(d, dict) and set(d.keys()) == {"options"} and isinstance(d["options"], dict)
 
 
 def _is_input_item(d: Any) -> bool:
@@ -133,9 +129,7 @@ def _looks_like_named_range(v: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _render_section_body(
-    fields: dict[str, Any], depth: int, section_hint: str = ""
-) -> list[str]:
+def _render_section_body(fields: dict[str, Any], depth: int, section_hint: str = "") -> list[str]:
     lines: list[str] = []
 
     pattern_a_rows: dict[str, dict[str, Any]] = {}
@@ -167,9 +161,7 @@ def _render_section_body(
                 inline_blocks.append(header_lines)
                 if remainder:
                     inline_blocks.append(
-                        _render_section_body(
-                            remainder, depth=depth + 1, section_hint=key
-                        )
+                        _render_section_body(remainder, depth=depth + 1, section_hint=key)
                     )
             continue
 
@@ -187,9 +179,7 @@ def _render_section_body(
                 continue
             # A lone InputItem sibling (not part of a homogeneous dict) --
             # treat as a one-row table of its own kind.
-            inline_blocks.append(
-                _render_input_item_table({key: value})
-            )
+            inline_blocks.append(_render_input_item_table({key: value}))
             continue
 
         if isinstance(value, dict):
@@ -274,9 +264,7 @@ def _render_dict_field(key: str, value: dict[str, Any], depth: int) -> list[str]
         for k, v in input_item_fields.items()
         if v.get("column") is not None and v.get("row") is not None
     }
-    input_item_fields = {
-        k: v for k, v in input_item_fields.items() if k not in both_set_fields
-    }
+    input_item_fields = {k: v for k, v in input_item_fields.items() if k not in both_set_fields}
 
     # A bare int/float scalar sibling of row-shaped InputItem fields (e.g.
     # DHW `branch_piping`'s `num_taps: 4`, alongside `water_temp`/`diameter`/
@@ -286,21 +274,16 @@ def _render_dict_field(key: str, value: dict[str, Any], depth: int) -> list[str]
     # falls to a bullet in `items`, where `_read_row_offset_section` (which
     # only ever iterates `row_fields`) would silently never read it.
     row_shaped = input_item_fields and all(
-        v.get("row") is not None and v.get("column") is None
-        for v in input_item_fields.values()
+        v.get("row") is not None and v.get("column") is None for v in input_item_fields.values()
     )
     if row_shaped:
-        implied_row_fields = {
-            k: v for k, v in scalar_fields.items() if isinstance(v, (int, float))
-        }
+        implied_row_fields = {k: v for k, v in scalar_fields.items() if isinstance(v, (int, float))}
         if implied_row_fields:
             input_item_fields = {
                 **input_item_fields,
                 **{k: {"row": v, "unit": None} for k, v in implied_row_fields.items()},
             }
-            scalar_fields = {
-                k: v for k, v in scalar_fields.items() if k not in implied_row_fields
-            }
+            scalar_fields = {k: v for k, v in scalar_fields.items() if k not in implied_row_fields}
 
     blocks: list[str] = []
     if appliance_fields:
@@ -349,9 +332,7 @@ def _render_dict_field(key: str, value: dict[str, Any], depth: int) -> list[str]
             blocks.extend(_render_flat_column_table(scalar_fields))
         else:
             blocks.extend(
-                _render_scalar_bullet(k, v, key)
-                for k, v in scalar_fields.items()
-                if v is not None
+                _render_scalar_bullet(k, v, key) for k, v in scalar_fields.items() if v is not None
             )
     return blocks
 
@@ -363,12 +344,12 @@ def _render_dict_field(key: str, value: dict[str, Any], depth: int) -> list[str]
 
 def _render_header_entry(value: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     lines = [
-        f'- Header locator: col `{value["locator_col_header"]}`, '
+        f"- Header locator: col `{value['locator_col_header']}`, "
         f'string `"{value["locator_string_header"]}"`'
     ]
     if "locator_col_entry" in value and "locator_string_entry" in value:
         lines.append(
-            f'- Entry locator: col `{value["locator_col_entry"]}`, '
+            f"- Entry locator: col `{value['locator_col_entry']}`, "
             f'string `"{value["locator_string_entry"]}"`'
         )
     lines.append("")
@@ -418,9 +399,7 @@ def _render_pattern_a_table(rows: dict[str, dict[str, Any]]) -> list[str]:
 
 
 def _format_options(options: dict[str, Any]) -> str:
-    return "; ".join(
-        f"`{k}`: {'*(null)*' if v is None else v}" for k, v in options.items()
-    )
+    return "; ".join(f"`{k}`: {'*(null)*' if v is None else v}" for k, v in options.items())
 
 
 def _render_options_bullet(key: str, options: dict[str, Any]) -> str:
@@ -430,7 +409,7 @@ def _render_options_bullet(key: str, options: dict[str, Any]) -> str:
 def _render_col_row_bullet(key: str, item: dict[str, Any]) -> str:
     unit = item.get("unit")
     suffix = f" ({unit})" if unit else ""
-    return f'- `{key}`: col `{item["column"]}`, row `{item["row"]}`{suffix}'
+    return f"- `{key}`: col `{item['column']}`, row `{item['row']}`{suffix}"
 
 
 def _render_input_item_table(items: dict[str, Any]) -> list[str]:
@@ -506,7 +485,7 @@ def _render_scalar_bullet(key: str, value: Any, hint: str) -> str:
     text = "" if value is None else str(value)
     if _looks_like_cell_ref(text):
         kind = "address"
-    elif hint in {"named_ranges"} or _looks_like_named_range(text):
+    elif hint == "named_ranges" or _looks_like_named_range(text):
         kind = "named_range"
     else:
         kind = "literal"

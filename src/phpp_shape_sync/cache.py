@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from phpp_shape_sync.atomic import atomic_write_text
+
 CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache"
 
 
@@ -27,6 +29,5 @@ def load_cached(version: str) -> dict[str, Any] | None:
 
 def save_cache(version: str, data: dict[str, Any]) -> None:
     """Persist *data* as the new cached snapshot for *version*."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = _cache_path(version)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True))

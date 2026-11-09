@@ -16,8 +16,80 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
+[dependency-groups]
+# Developer tools; `uv sync` installs them.
+dev = [
+    "pytest>=8.0",
+    "types-requests",  # type information for requests
+    "ruff==0.17.4",
+    "isort==9.0.2",
+    "ty==0.0.99",
+    "coverage==7.17.2; python_full_version >= '3.11'",  # (coverage 7.17 needs Python 3.11; the project supports 3.10)
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
 [project.scripts]
 phpp-shape-sync = "phpp_shape_sync.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# ----------------------------------------------------------------------------------------------------------
+# Developer tools: PH-Demonstrator's Step 1 review gate (see its CodeReview.md), at this project's minimum
+# supported Python (3.10) and its own line length.
+# ----------------------------------------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["cache", "output"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, pyupgrade, comprehensions, misc, Pylint warnings / errors.
+# Step 1 families, plus the Step 2 families promoted 2026-11-09: simplify, performance, refurb, Ruff-specific, unused
+# arguments, security smells, stray prints, naming, blind `except`. `C90` / `PLR` (complexity and design limits)
+# stay report-only (scripts/check_ratchet.py).
+select = [
+    "E", "W", "F", "B", "UP", "C4", "PIE", "PLW", "PLE",
+    "SIM", "PERF", "FURB", "RUF", "ARG", "S", "T20", "N", "BLE",
+]
+ignore = [
+    "E501",    # long lines are the formatter's concern (docstrings and the odd long string)
+    "PLW0603", # `global`: deliberate module state
+    "S101",    # assert: the test scripts' check
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG", "S603", "T20", "E402"]  # (the tests put src/ on sys.path first)
+"scripts/**" = ["S603", "T20"]
+"src/phpp_shape_sync/cli.py" = ["T20"]  # the command-line tool prints
+
+[tool.isort]
+profile = "black"
+line_length = 100
+py_version = 310
+known_first_party = ["phpp_shape_sync"]
+skip_glob = ["cache/*", "output/*"]
+
+[tool.ty.environment]
+python-version = "3.10"
+# PHX_pyxl's `phpp_tool` is imported at run time from an installed package or the sibling checkout (see normalizer.py).
+extra-paths = ["../PHX_pyxl/src"]
+
+[tool.ty.src]
+include = ["src", "tests", "scripts"]
+
+# Coverage of the package, measured over the pytest run (`python scripts/run_with_coverage.py` compares the total with
+# scripts/coverage_baseline.json).
+[tool.coverage.run]
+source = ["phpp_shape_sync"]
+branch = true
+parallel = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+skip_empty = true

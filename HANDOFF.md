@@ -32,7 +32,7 @@ A standalone Python CLI that checks [PH-Tools/PHX](https://github.com/PH-Tools/P
 
 ## Current state
 
-- **49 tests pass**, `pytest tests/ -v`, no network needed (a handful skip if the `PHX_pyxl` sibling repo isn't present).
+- **54 tests pass**, `uv run pytest tests/ -v`, no network needed (a handful skip only if PHX_pyxl is neither installed, nor at `PHX_PYXL_SRC`, nor checked out next to this repository). Since 2026-11-09 the project follows PH-Demonstrator's review gate (`uv`, Ruff, isort, ty -- see README "Review gate"); the hardcoded `/Users/smini/Documents/Coding/PHX_pyxl/src` path (stale since PHX_pyxl moved under `PHX/`, which had silently skipped 20 tests) is gone, and output / cache files are written atomically. Step 2 of the review followed (README "Step 2"): wider Ruff families, `scripts/check_ratchet.py` + `scripts/run_with_coverage.py` with baselines.
 - **Five CLI commands**, all implemented and verified against the real PH-Tools/PHX repo and real PHPP workbooks:
   | Command | Does |
   |---|---|
@@ -71,13 +71,13 @@ Read `docs/phpp-shape-sync-strategy-and-routines.md`'s "Provenance metadata", "D
 ## Environment / quick start
 
 ```bash
-cd /Users/smini/Documents/Coding/phpp-shape-sync
-source .venv/bin/activate   # venv already exists, python3.13
-pytest tests/ -v
+cd /Users/smini/Documents/Coding/PHX/phpp-shape-sync
+uv sync                     # builds .venv from uv.lock
+uv run pytest tests/ -v
 
 # Real run against the sibling repos already on this machine:
 phpp-shape-sync generate EN_10_6IP
-phpp-shape-sync normalize output/EN_10_6IP_new.md /Users/smini/Documents/Coding/PHX_pyxl/Data/Example_IP.xlsx --suggest-fixes
+phpp-shape-sync normalize output/EN_10_6IP_new.md ../PHX_pyxl/Data/Example_IP.xlsx --suggest-fixes
 phpp-shape-sync timestamps output/EN_10_6IP_new.md output/EN_10_6IP_normalized.md
 ```
 

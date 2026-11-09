@@ -22,7 +22,9 @@ def test_extract_metadata_returns_empty_dict_when_no_block_present():
 
 
 def test_render_metadata_block_format():
-    block = render_metadata_block({"source_version": "EN_10_6IP", "generated_at": "2026-07-02T18:50:42Z"})
+    block = render_metadata_block(
+        {"source_version": "EN_10_6IP", "generated_at": "2026-07-02T18:50:42Z"}
+    )
     assert block == (
         "<!-- phpp-shape-sync metadata\n"
         "     source_version: EN_10_6IP\n"
@@ -50,9 +52,12 @@ def test_upsert_inserts_at_top_when_no_title_line():
 
 
 def test_upsert_merges_into_existing_block_without_duplicating():
-    text = upsert_metadata_block(SAMPLE_TEXT, {"source_version": "EN_10_6IP", "generated_at": "2026-07-02T18:50:42Z"})
+    text = upsert_metadata_block(
+        SAMPLE_TEXT, {"source_version": "EN_10_6IP", "generated_at": "2026-07-02T18:50:42Z"}
+    )
     text2 = upsert_metadata_block(
-        text, {"normalized_at": "2026-07-02T19:00:00Z", "normalized_against": "/foo/Example_IP.xlsx"}
+        text,
+        {"normalized_at": "2026-07-02T19:00:00Z", "normalized_against": "/foo/Example_IP.xlsx"},
     )
 
     assert text2.count("<!-- phpp-shape-sync metadata") == 1

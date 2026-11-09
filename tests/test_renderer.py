@@ -7,10 +7,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from phpp_shape_sync.normalizer import ensure_phpp_tool_importable, phpp_tool_available
 from phpp_shape_sync.renderer import render_shape
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-_MAP_PARSER_SRC = Path("/Users/smini/Documents/Coding/PHX_pyxl/src")
 
 
 @pytest.fixture
@@ -28,7 +28,9 @@ def test_pattern_a_null_option_rendered(mini_markdown: str) -> None:
     assert "`2`: *(null)*" in mini_markdown
 
 
-def test_unit_named_field_tagged_literal_even_if_value_looks_like_a_cell_ref(mini_markdown: str) -> None:
+def test_unit_named_field_tagged_literal_even_if_value_looks_like_a_cell_ref(
+    mini_markdown: str,
+) -> None:
     """Regression test: a unit string like "M2" or "W/W" structurally
     resembles a cell reference (1-3 letters + digits), which would
     otherwise mislabel it (address) instead of (literal) -- e.g. the real
@@ -78,7 +80,9 @@ def test_scalar_siblings_of_an_input_item_still_become_a_table(mini_markdown: st
     assert "- `scalar_one` (literal): `C`" not in mini_markdown
 
 
-def test_bare_number_sibling_of_row_shaped_input_items_joins_the_row_table(mini_markdown: str) -> None:
+def test_bare_number_sibling_of_row_shaped_input_items_joins_the_row_table(
+    mini_markdown: str,
+) -> None:
     """Regression test: a bare int/float sibling of row-shaped InputItem
     fields (e.g. DHW branch_piping's `num_taps: 4`, alongside `water_temp`/
     `diameter`/`total_length` InputItems) represents an implicit row
@@ -139,14 +143,13 @@ def test_empty_stub_and_none_fields_are_skipped(mini_markdown: str) -> None:
 
 
 def test_mini_shape_parses_via_real_map_parser(mini_markdown: str, tmp_path) -> None:
-    if not _MAP_PARSER_SRC.exists():
-        pytest.skip("PHX_pyxl sibling repo not present on this machine")
+    if not phpp_tool_available():
+        pytest.skip("PHX_pyxl is not installed or checked out next to this repository")
 
     out_file = tmp_path / "mini_new.md"
     out_file.write_text(mini_markdown, encoding="utf-8")
 
-    if str(_MAP_PARSER_SRC) not in sys.path:
-        sys.path.insert(0, str(_MAP_PARSER_SRC))
+    ensure_phpp_tool_importable()
     from phpp_tool.map_parser import parse_field_map
 
     result = parse_field_map(out_file)
@@ -161,16 +164,15 @@ def test_real_en_10_6ip_shape_renders_without_error() -> None:
 
 
 def test_real_en_10_6ip_shape_parses_via_real_map_parser(tmp_path) -> None:
-    if not _MAP_PARSER_SRC.exists():
-        pytest.skip("PHX_pyxl sibling repo not present on this machine")
+    if not phpp_tool_available():
+        pytest.skip("PHX_pyxl is not installed or checked out next to this repository")
 
     data = json.loads((FIXTURES / "EN_10_6IP.json").read_text())
     markdown = render_shape(data, "EN_10_6IP")
     out_file = tmp_path / "EN_10_6IP_new.md"
     out_file.write_text(markdown, encoding="utf-8")
 
-    if str(_MAP_PARSER_SRC) not in sys.path:
-        sys.path.insert(0, str(_MAP_PARSER_SRC))
+    ensure_phpp_tool_importable()
     from phpp_tool.map_parser import parse_field_map
 
     result = parse_field_map(out_file)
@@ -187,8 +189,8 @@ def test_label_with_raw_pipe_round_trips_unescaped(tmp_path) -> None:
     corrupts the row on reparse. Confirmed against the real hand-maintained
     field map, which stores this exact label unescaped.
     """
-    if not _MAP_PARSER_SRC.exists():
-        pytest.skip("PHX_pyxl sibling repo not present on this machine")
+    if not phpp_tool_available():
+        pytest.skip("PHX_pyxl is not installed or checked out next to this repository")
 
     data = json.loads((FIXTURES / "EN_10_6IP.json").read_text())
     markdown = render_shape(data, "EN_10_6IP")
@@ -199,8 +201,7 @@ def test_label_with_raw_pipe_round_trips_unescaped(tmp_path) -> None:
     out_file = tmp_path / "EN_10_6IP_new.md"
     out_file.write_text(markdown, encoding="utf-8")
 
-    if str(_MAP_PARSER_SRC) not in sys.path:
-        sys.path.insert(0, str(_MAP_PARSER_SRC))
+    ensure_phpp_tool_importable()
     from phpp_tool.map_parser import parse_field_map
 
     result = parse_field_map(out_file)

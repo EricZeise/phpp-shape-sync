@@ -73,7 +73,7 @@ PH-Tools/PHX can edit a shape file's *content* to fix bugs without changing its 
 
 ### Validation loop
 
-`generate` and `normalize` both reuse the real parser instead of re-implementing one: after writing output, they import `map_parser.py` directly from the `PHX_pyxl` sibling repo (`sys.path` insert, read-only) and call `parse_field_map()` on the freshly written file, so "does this file actually parse under the real tool" is answered immediately.
+`generate` and `normalize` both reuse the real parser instead of re-implementing one: after writing output, they import `map_parser.py` directly from PHX_pyxl (an installed `phpp_tool`, else the `PHX_PYXL_SRC` folder, else the sibling checkout `../PHX_pyxl/src`; `sys.path` insert, read-only) and call `parse_field_map()` on the freshly written file, so "does this file actually parse under the real tool" is answered immediately.
 
 ### `normalize`: patch the original text, don't re-render
 
@@ -117,12 +117,15 @@ phpp-shape-sync/
 ├── docs/
 │   └── phpp-shape-sync-strategy-and-routines.md  ← this file
 ├── README.md
-├── pyproject.toml             ← deps: click, requests, openpyxl (dev: pytest)
+├── pyproject.toml             ← deps: click, requests, openpyxl; dev group: pytest, Ruff, isort, ty, coverage
+├── uv.lock                    ← locked development environment (`uv sync`)
+├── scripts/                   ← check_ratchet.py / run_with_coverage.py + their baselines (Step 2 of the review gate)
 ├── src/
 │   └── phpp_shape_sync/
 │       ├── __init__.py
 │       ├── cli.py             ← Click CLI: list-versions / check / generate / normalize / timestamps, validates via PHX_pyxl's map_parser
 │       ├── github_source.py   ← list/fetch upstream shape JSON + get_file_last_commit() (unauthenticated GitHub API, PH-Tools/PHX)
+│       ├── atomic.py          ← atomic file output (temp file beside the destination, then replace) used by cache.py and cli.py
 │       ├── cache.py           ← persists last-seen JSON per version under cache/
 │       ├── diff.py            ← structural dict diff (added/removed/changed leaf paths)
 │       ├── renderer.py        ← shape JSON -> local markdown field-map renderer (the core piece)
@@ -134,6 +137,7 @@ phpp-shape-sync/
     ├── test_renderer.py       ← per-pattern unit tests + real-fixture integration test
     ├── test_diff.py
     ├── test_normalizer.py     ← per-scenario tests against a synthetic openpyxl-built workbook fixture
+    ├── test_atomic.py         ← a failed write leaves the previous file (and cache snapshot) intact, no temp file behind
     ├── test_metadata.py       ← extract/render/upsert round-tripping, including a simulated generate->normalize sequence
     └── fixtures/
         ├── mini_shape.json    ← small synthetic shape covering every renderer pattern
@@ -155,7 +159,7 @@ pip install -e ".[dev]"
 ### Running the test suite
 
 ```bash
-pytest tests/ -v          # 49 tests, no network needed
+uv run pytest tests/ -v          # 54 tests, no network needed (PHX_pyxl is found as an installed package, via PHX_PYXL_SRC, or as ../PHX_pyxl)
 ```
 
 ### `phpp-shape-sync list-versions` — list upstream PHPP shape-file versions

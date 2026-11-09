@@ -38,12 +38,11 @@ def diff_shapes(old: dict[str, Any] | None, new: dict[str, Any]) -> list[str]:
     old_keys = set(old_flat)
     new_keys = set(new_flat)
 
-    lines: list[str] = []
-    for key in sorted(new_keys - old_keys):
-        lines.append(f"+ {key} = {new_flat[key]!r}")
-    for key in sorted(old_keys - new_keys):
-        lines.append(f"- {key} (was {old_flat[key]!r})")
-    for key in sorted(old_keys & new_keys):
-        if old_flat[key] != new_flat[key]:
-            lines.append(f"~ {key}: {old_flat[key]!r} -> {new_flat[key]!r}")
+    lines = [f"+ {key} = {new_flat[key]!r}" for key in sorted(new_keys - old_keys)]
+    lines.extend(f"- {key} (was {old_flat[key]!r})" for key in sorted(old_keys - new_keys))
+    lines.extend(
+        f"~ {key}: {old_flat[key]!r} -> {new_flat[key]!r}"
+        for key in sorted(old_keys & new_keys)
+        if old_flat[key] != new_flat[key]
+    )
     return lines

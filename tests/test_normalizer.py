@@ -5,10 +5,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from phpp_shape_sync.normalizer import MAP_PARSER_SRC, normalize
+from phpp_shape_sync.normalizer import normalize, phpp_tool_available
 
 pytestmark = pytest.mark.skipif(
-    not MAP_PARSER_SRC.exists(), reason="PHX_pyxl sibling repo not present on this machine"
+    not phpp_tool_available(),
+    reason="PHX_pyxl is neither installed nor checked out next to this repository (or at PHX_PYXL_SRC)",
 )
 
 FIXTURE_MARKDOWN = """\
@@ -87,7 +88,9 @@ def test_sheet_name_corrected_case_insensitively(fixture_paths):
 
     assert report.sheets_renamed == {"TestSheet": "TESTSHEET"}
     assert "## TESTSHEET" in text
-    assert '<!-- normalized: renamed from "TestSheet" to match workbook sheet "TESTSHEET" -->' in text
+    assert (
+        '<!-- normalized: renamed from "TestSheet" to match workbook sheet "TESTSHEET" -->' in text
+    )
 
 
 def test_literal_cell_tagged_input(fixture_paths):
@@ -316,10 +319,15 @@ def test_rewrite_field_label_writes_new_label_raw_not_escaped():
         "|---|---|---|---|---|---|---|",
         "| `phi_certification_class` | Old Label | T | T | 1 |  | opts |",
     ]
-    changed = _rewrite_field_label(chunk, "phi_certification_class", "Class | Primary energy method")
+    changed = _rewrite_field_label(
+        chunk, "phi_certification_class", "Class | Primary energy method"
+    )
 
     assert changed
-    assert chunk[4] == "| `phi_certification_class` | Class | Primary energy method | T | T | 1 |  | opts |"
+    assert (
+        chunk[4]
+        == "| `phi_certification_class` | Class | Primary energy method | T | T | 1 |  | opts |"
+    )
 
 
 def test_rewrite_field_label_handles_preexisting_raw_pipe_in_old_label():
@@ -337,7 +345,9 @@ def test_rewrite_field_label_handles_preexisting_raw_pipe_in_old_label():
         "|---|---|---|---|---|---|---|",
         "| `phi_certification_class` (input) | Class | Primary energy method | T | T | 1 |  | opts |",
     ]
-    changed = _rewrite_field_label(chunk, "phi_certification_class", "Class | Primary energy method (fixed)")
+    changed = _rewrite_field_label(
+        chunk, "phi_certification_class", "Class | Primary energy method (fixed)"
+    )
 
     assert changed
     assert chunk[4] == (
@@ -360,7 +370,9 @@ def test_rewrite_field_label_handles_legacy_escaped_pipe_in_old_label():
         "|---|---|---|---|---|---|---|",
         "| `phi_certification_class` (input) | Class \\| Primary energy method | T | T | 1 |  | opts |",
     ]
-    changed = _rewrite_field_label(chunk, "phi_certification_class", "Class | Primary energy method")
+    changed = _rewrite_field_label(
+        chunk, "phi_certification_class", "Class | Primary energy method"
+    )
 
     assert changed
     assert chunk[4] == (

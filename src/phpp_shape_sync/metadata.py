@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-_BLOCK_RE = re.compile(r"<!-- phpp-shape-sync metadata\n(.*?)\n-->\n?", re.S)
+_BLOCK_RE = re.compile(r"<!-- phpp-shape-sync metadata\n(.*?)\n-->\n?", re.DOTALL)
 _START = "<!-- phpp-shape-sync metadata"
 _END = "-->"
 
@@ -29,8 +29,8 @@ def extract_metadata(text: str) -> dict[str, str]:
     if not m:
         return {}
     fields: dict[str, str] = {}
-    for line in m.group(1).splitlines():
-        line = line.strip()
+    for raw_line in m.group(1).splitlines():
+        line = raw_line.strip()
         if not line or ":" not in line:
             continue
         key, _, value = line.partition(":")

@@ -26,20 +26,27 @@ of being applied.
 from __future__ import annotations
 
 import difflib
+import importlib.util
+import os
 import re
 import sys
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string
 
 # PHX_pyxl's map_parser.py and locators.py are pure-Python (no third-party
-# deps), so it's safe to import directly from the sibling repo rather than
-# vendoring a copy.
-MAP_PARSER_SRC = Path("/Users/smini/Documents/Coding/PHX_pyxl/src")
+# deps), so it's safe to import directly from a PHX_pyxl checkout rather than
+# vendoring a copy. Where to find it: an installed `phpp_tool` package wins;
+# otherwise the PHX_PYXL_SRC environment variable (the checkout's `src` folder),
+# otherwise the sibling checkout `../PHX_pyxl/src` next to this repository.
+MAP_PARSER_SRC = Path(
+    os.environ.get("PHX_PYXL_SRC") or Path(__file__).resolve().parents[3] / "PHX_pyxl" / "src"
+)
 
 # Fuzzy-match thresholds for --suggest-fixes (difflib.SequenceMatcher ratios,
 # 0..1). Deliberately conservative: two workbook labels that differ by one
@@ -52,7 +59,14 @@ _LOW_CONFIDENCE = 0.5
 _UNIQUENESS_GAP = 0.08
 
 
+def phpp_tool_available() -> bool:
+    """True if PHX_pyxl's `phpp_tool` can be imported (installed, or found at `MAP_PARSER_SRC`)."""
+    return importlib.util.find_spec("phpp_tool") is not None or MAP_PARSER_SRC.exists()
+
+
 def ensure_phpp_tool_importable() -> None:
+    if importlib.util.find_spec("phpp_tool") is not None:
+        return
     if str(MAP_PARSER_SRC) not in sys.path:
         sys.path.insert(0, str(MAP_PARSER_SRC))
 
@@ -98,7 +112,9 @@ class NormalizeReport:
             )
             lines.extend(f"  {name}" for name in self.locators_soft_mismatch)
         if self.named_ranges_autofixed:
-            lines.append(f"Named ranges auto-fixed (fuzzy match): {len(self.named_ranges_autofixed)}")
+            lines.append(
+                f"Named ranges auto-fixed (fuzzy match): {len(self.named_ranges_autofixed)}"
+            )
             lines.extend(f"  {name}" for name in self.named_ranges_autofixed)
         if self.named_ranges_unresolved:
             lines.append(f"Named ranges NOT found: {len(self.named_ranges_unresolved)}")
@@ -176,7 +192,10 @@ def normalize(
                     fix = _best_auto_fix(candidates)
                     if fix is not None:
                         resolved = is_label_anchored_formula(
-                            ws_pair, spec["locator_col"], fix, spec["input_col"],
+                            ws_pair,
+                            spec["locator_col"],
+                            fix,
+                            spec["input_col"],
                             spec.get("row_offset", 0),
                         )
                         if resolved is not None:
@@ -196,14 +215,16 @@ def normalize(
                     continue
 
                 io = "output" if is_formula else "input"
-                (report.fields_tagged_output if io == "output" else report.fields_tagged_input).append(
-                    qualified
-                )
+                (
+                    report.fields_tagged_output if io == "output" else report.fields_tagged_input
+                ).append(qualified)
                 if fixed_label is not None:
                     _rewrite_field_label(chunk, field_key, fixed_label)
                     note = f'{qualified}: "{locator_string}" -> "{fixed_label}"'
                     report.fields_autofixed.append(note)
-                    ws_autofixed.append(f'field `{field_key}` label: "{locator_string}" -> "{fixed_label}"')
+                    ws_autofixed.append(
+                        f'field `{field_key}` label: "{locator_string}" -> "{fixed_label}"'
+                    )
                 _tag_field_row(chunk, field_key, io)
 
             for sec_name, sec_spec in ws_spec.get("sections", {}).items():
@@ -212,17 +233,37 @@ def normalize(
                 header = sec_spec.get("header_locator")
                 if header and header.get("string") is not None and header_req != "unused":
                     _check_and_maybe_fix_locator(
-                        chunk, ws_pair, find_row_in_col, "Header", sec_name, ws_key,
-                        header["col"], header["string"], header_req, suggest_fixes,
-                        report, ws_autofixed, ws_unresolved,
+                        chunk,
+                        ws_pair,
+                        find_row_in_col,
+                        "Header",
+                        sec_name,
+                        ws_key,
+                        header["col"],
+                        header["string"],
+                        header_req,
+                        suggest_fixes,
+                        report,
+                        ws_autofixed,
+                        ws_unresolved,
                     )
 
                 entry = sec_spec.get("entry_locator")
                 if entry and entry.get("string") and entry_req != "unused":
                     _check_and_maybe_fix_locator(
-                        chunk, ws_pair, find_row_in_col, "Entry", sec_name, ws_key,
-                        entry["col"], entry["string"], entry_req, suggest_fixes,
-                        report, ws_autofixed, ws_unresolved,
+                        chunk,
+                        ws_pair,
+                        find_row_in_col,
+                        "Entry",
+                        sec_name,
+                        ws_key,
+                        entry["col"],
+                        entry["string"],
+                        entry_req,
+                        suggest_fixes,
+                        report,
+                        ws_autofixed,
+                        ws_unresolved,
                     )
 
             for scope, key, value in _collect_named_range_items(ws_spec):
@@ -250,14 +291,18 @@ def normalize(
                 ws_unresolved.append(msg)
 
             if ws_autofixed:
-                _insert_comment_block(chunk, "auto-fixed via fuzzy match -- verify these", ws_autofixed)
+                _insert_comment_block(
+                    chunk, "auto-fixed via fuzzy match -- verify these", ws_autofixed
+                )
             if ws_unresolved:
                 _insert_comment_block(chunk, "unresolved against workbook", ws_unresolved)
     finally:
         wb_vals.close()
         wb_fmls.close()
 
-    body = "\n".join(line for chunk in chunks_by_heading_ordered(field_map, chunks_by_heading) for line in chunk)
+    body = "\n".join(
+        line for chunk in chunks_by_heading_ordered(field_map, chunks_by_heading) for line in chunk
+    )
     patched = preamble.rstrip("\n") + "\n\n" + body if preamble.strip() else body
     if not patched.endswith("\n"):
         patched += "\n"
@@ -295,9 +340,7 @@ def _section_locator_requirements(sec_spec: dict[str, Any]) -> tuple[str, str]:
 
     items = sec_spec.get("items") or {}
     entry_row_start = (
-        items.get("entry_row_start")
-        or items.get("entry_start_row")
-        or items.get("start_row")
+        items.get("entry_row_start") or items.get("entry_start_row") or items.get("start_row")
     )
     entry_string = (sec_spec.get("entry_locator") or {}).get("string", "")
 
@@ -395,7 +438,9 @@ def _column_text_values(ws_vals: Any, col: str) -> list[str]:
     return values
 
 
-def _find_close_matches(needle: str, haystack: list[str], limit: int = 3) -> list[tuple[str, float]]:
+def _find_close_matches(
+    needle: str, haystack: list[str], limit: int = 3
+) -> list[tuple[str, float]]:
     """Return up to *limit* (candidate, ratio) pairs scoring >= _LOW_CONFIDENCE."""
     needle_n = " ".join(needle.split()).casefold()
     scored: list[tuple[str, float]] = []
@@ -543,17 +588,24 @@ def _rewrite_field_label(chunk: list[str], field_key: str, new_label: str) -> bo
         if label_end >= len(raw_cells):
             continue  # no locator_col cell found -- not a row we can safely rewrite
 
-        new_cells = raw_cells[:1] + [new_label] + raw_cells[label_end:]
+        new_cells = [*raw_cells[:1], new_label, *raw_cells[label_end:]]
         chunk[i] = "| " + " | ".join(new_cells) + " |"
         return True
     return False
 
 
-def _rewrite_locator_line(chunk: list[str], kind: str, col: str, old_string: str, new_string: str) -> bool:
+def _rewrite_locator_line(
+    chunk: list[str], kind: str, col: str, old_string: str, new_string: str
+) -> bool:
     """Replace a `- Header/Entry locator: col X, string "OLD"` line's string in place."""
     pattern = re.compile(
-        r'^(-\s+' + re.escape(kind) + r'\s+locator:\s*col\s+`' + re.escape(col)
-        + r'`\s*,\s*string\s+`")' + re.escape(old_string) + r'("`)$'
+        r"^(-\s+"
+        + re.escape(kind)
+        + r"\s+locator:\s*col\s+`"
+        + re.escape(col)
+        + r'`\s*,\s*string\s+`")'
+        + re.escape(old_string)
+        + r'("`)$'
     )
     for i, line in enumerate(chunk):
         m = pattern.match(line)

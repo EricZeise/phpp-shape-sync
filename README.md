@@ -19,9 +19,7 @@ or their known hand-applied corrections.
 ## Usage
 
 ```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+uv sync                      # .venv from pyproject.toml + uv.lock (brew install uv); or: pip install -e ".[dev]"
 
 # See what PHPP versions/localizations PHX ships upstream
 phpp-shape-sync list-versions
@@ -225,3 +223,28 @@ round-tripping including a simulated `generate`-then-`normalize` sequence
 (`test_metadata.py`). Tests that validate output actually parses via
 `map_parser.py` are skipped if the `PHX_pyxl` sibling repo isn't present
 on the machine.
+
+## Where PHX_pyxl is found
+
+`generate` and `normalize` validate their output with PHX_pyxl's real `map_parser.py` (and `normalize` resolves locators with its `locators.py`). They look for it in this order: an installed `phpp_tool` package, the `PHX_PYXL_SRC` environment variable (the checkout's `src` folder), then the sibling checkout `../PHX_pyxl/src` next to this repository. (Until 2026-11-09 this was a hardcoded absolute path from before PHX_pyxl moved under `PHX/`, so on that layout validation was skipped and 20 tests silently skipped; they all run now.)
+
+## Review gate
+
+The Step 1 gate of PH-Demonstrator's `CodeReview.md` -- all must pass before a commit:
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run isort --check-only . \
+  && uv run ty check --error-on-warning && uv lock --check && uv run pytest -q
+```
+
+Settings are in `pyproject.toml` (line length 100, target Python 3.10, the minimum supported). Everything the tool writes -- the cached upstream snapshot and the generated / normalized candidate maps -- goes through `atomic.py` (temp file beside the destination, then replace), so an interrupted run leaves the previous file intact.
+
+### Step 2 (detailed review)
+
+```bash
+uv run python scripts/check_ratchet.py       # report-only complexity / design counts and noqa / ty: ignore counts may only go down
+uv run python scripts/run_with_coverage.py   # pytest under coverage (7.17.2, Python 3.11+ only) against scripts/coverage_baseline.json
+```
+
+Ruff also enforces SIM, PERF, FURB, RUF, ARG, S, T20, N and BLE (ignored on purpose: `S101` -- the tests' asserts; the CLI and scripts may print). Baselines (2026-11-09): 14 report-only findings (`C901` 3, `PLR` 11), 1 `noqa` (a deliberate broad `except` that surfaces openpyxl / parser errors plainly), coverage 61.06 % (the network code in `github_source.py` and the CLI commands that need real workbooks are the uncovered part). `uv lock --upgrade --dry-run` found nothing newer and `pip-audit` found no known vulnerabilities.
+

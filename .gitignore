@@ -8,3 +8,6 @@ cache/*.json
 output/*.md
 !cache/.gitkeep
 !output/.gitkeep
+.coverage
+.coverage.*
+coverage.json
